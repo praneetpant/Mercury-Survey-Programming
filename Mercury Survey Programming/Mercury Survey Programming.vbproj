@@ -15,8 +15,8 @@
     <MyType>WindowsForms</MyType>
     <OptionInfer>On</OptionInfer>
     <ApplicationIcon>Assets\MercuryLogo.ico</ApplicationIcon>
-    <AssemblyVersion>2.0.3.0</AssemblyVersion>
-    <FileVersion>2.0.3.0</FileVersion>
+    <AssemblyVersion>2.1.3.0</AssemblyVersion>
+    <FileVersion>2.1.3.0</FileVersion>
   </PropertyGroup>
   <PropertyGroup Condition=" '$(Configuration)|$(Platform)' == 'Debug|AnyCPU' ">
     <DebugSymbols>true</DebugSymbols>
