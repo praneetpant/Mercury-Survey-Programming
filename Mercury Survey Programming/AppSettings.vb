@@ -20,6 +20,7 @@ Public Class AppSettings
     Private Const SharedConfigurationRepositoryUrl As String = "https://github.com/praneetpant/setupshared.git"
     Private Const SharedConfigurationBranch As String = "main"
     Private Const SuperUsersRepositoryPath As String = "superusers.json"
+    Private Const UserLoginLogRepositoryPath As String = "user-logins.json"
     Private Const RepositoryMappingsRepositoryPath As String = "repositories.json"
     Private Const UploadLockRepositoryPath As String = "upload-lock.json"
     Private Const UploadLockRetryMinutes As Integer = 5
@@ -571,6 +572,49 @@ Public Class AppSettings
             "GitHub could not upload superusers.json.")
     End Function
 
+    Public Async Function RecordUserLoginAsync(username As String, appVersion As String) As Task
+        Dim cleanedUsername = NormalizeSuperUserName(username)
+        If String.IsNullOrWhiteSpace(cleanedUsername) Then
+            Return
+        End If
+
+        Dim records As List(Of UserLoginRecord)
+        Try
+            records = Await GetUserLoginRecordsFromGithubAsync()
+        Catch ex As Exception
+            AppLogger.Error("Could not download user login log before recording login.", ex)
+            records = New List(Of UserLoginRecord)()
+        End Try
+
+        Dim existingRecord = records.FirstOrDefault(Function(record) String.Equals(record.Username, cleanedUsername, StringComparison.OrdinalIgnoreCase))
+        If existingRecord Is Nothing Then
+            existingRecord = New UserLoginRecord With {.Username = cleanedUsername}
+            records.Add(existingRecord)
+        End If
+
+        existingRecord.LastLoginUtc = DateTime.UtcNow
+        existingRecord.LastLoginLocal = DateTime.Now
+        existingRecord.Version = If(appVersion, String.Empty).Trim()
+        existingRecord.Machine = Environment.MachineName
+        existingRecord.DimensionsUrl = If(DimensionsUrl, String.Empty).Trim()
+
+        Await UploadSharedTextFileWithFallbackAsync(
+            String.Empty,
+            UserLoginLogRepositoryPath,
+            SerializeUserLoginRecordsJson(records),
+            "Update user login activity",
+            "GitHub could not upload user-logins.json.")
+    End Function
+
+    Public Async Function GetUserLoginRecordsFromGithubAsync() As Task(Of List(Of UserLoginRecord))
+        Try
+            Dim json = Await DownloadSharedTextFileWithFallbackAsync(UserLoginLogRepositoryPath)
+            Return ParseUserLoginRecordsJson(json)
+        Catch ex As Exception When IsGithubNotFoundFailure(ex)
+            Return New List(Of UserLoginRecord)()
+        End Try
+    End Function
+
     Public Async Function EnsureNoTemplateUploadInProgressAsync() As Task
         Dim json = Await DownloadSharedTextFileWithFallbackAsync(UploadLockRepositoryPath)
         If String.IsNullOrWhiteSpace(json) Then
@@ -748,6 +792,12 @@ Public Class AppSettings
             yieldedTokens.Add(cleanedToken)
             Yield cleanedToken
         Next
+    End Function
+
+    Private Shared Function IsGithubNotFoundFailure(ex As Exception) As Boolean
+        Dim message = If(ex Is Nothing, String.Empty, ex.Message)
+        Return message.IndexOf("HTTP 404", StringComparison.OrdinalIgnoreCase) >= 0 OrElse
+            message.IndexOf("Not Found", StringComparison.OrdinalIgnoreCase) >= 0
     End Function
 
     Private Shared Function IsGithubAuthenticationFailure(ex As Exception) As Boolean
@@ -1730,6 +1780,83 @@ Public Class AppSettings
         Return normalized
     End Function
 
+    Private Shared Function ParseUserLoginRecordsJson(json As String) As List(Of UserLoginRecord)
+        Dim records = New List(Of UserLoginRecord)()
+        If String.IsNullOrWhiteSpace(json) Then
+            Return records
+        End If
+
+        Dim rootProperties = ParseJsonObjectProperties(json)
+        For Each rootProperty In rootProperties
+            Dim details = ParseJsonObjectProperties(rootProperty.Value)
+            Dim username = GetJsonPropertyString(details, "username")
+            If String.IsNullOrWhiteSpace(username) Then
+                username = rootProperty.Key
+            End If
+
+            Dim cleanedUsername = NormalizeSuperUserName(username)
+            If String.IsNullOrWhiteSpace(cleanedUsername) Then
+                Continue For
+            End If
+
+            Dim lastLoginUtc = ParseUtcDate(GetJsonPropertyString(details, "lastLoginUtc"))
+            Dim lastLoginLocal = ParseLocalDate(GetJsonPropertyString(details, "lastLoginLocal"))
+
+            records.Add(New UserLoginRecord With {
+                .Username = cleanedUsername,
+                .LastLoginUtc = If(lastLoginUtc.HasValue, lastLoginUtc.Value, DateTime.MinValue),
+                .LastLoginLocal = If(lastLoginLocal.HasValue, lastLoginLocal.Value, DateTime.MinValue),
+                .Version = GetJsonPropertyString(details, "version"),
+                .Machine = GetJsonPropertyString(details, "machine"),
+                .DimensionsUrl = GetJsonPropertyString(details, "dimensionsUrl")
+            })
+        Next
+
+        Return records.OrderByDescending(Function(record) record.LastLoginUtc).ThenBy(Function(record) record.Username, StringComparer.OrdinalIgnoreCase).ToList()
+    End Function
+
+    Private Shared Function SerializeUserLoginRecordsJson(records As List(Of UserLoginRecord)) As String
+        Dim normalizedRecords = If(records, New List(Of UserLoginRecord)()).
+            Where(Function(record) record IsNot Nothing AndAlso Not String.IsNullOrWhiteSpace(record.Username)).
+            GroupBy(Function(record) NormalizeSuperUserName(record.Username), StringComparer.OrdinalIgnoreCase).
+            Select(Function(group) group.OrderByDescending(Function(record) record.LastLoginUtc).First()).
+            OrderBy(Function(record) NormalizeSuperUserName(record.Username), StringComparer.OrdinalIgnoreCase).
+            ToList()
+
+        Dim lines = New List(Of String) From {"{"}
+        For index As Integer = 0 To normalizedRecords.Count - 1
+            Dim record = normalizedRecords(index)
+            Dim username = NormalizeSuperUserName(record.Username)
+            Dim suffix = If(index = normalizedRecords.Count - 1, String.Empty, ",")
+            Dim utcValue = If(record.LastLoginUtc = DateTime.MinValue, String.Empty, record.LastLoginUtc.ToUniversalTime().ToString("o"))
+            Dim localValue = If(record.LastLoginLocal = DateTime.MinValue, String.Empty, record.LastLoginLocal.ToString("yyyy-MM-dd HH:mm:ss"))
+
+            lines.Add("  """ & EscapeJsonString(username) & """: {")
+            lines.Add("    ""username"": """ & EscapeJsonString(username) & """,")
+            lines.Add("    ""lastLoginUtc"": """ & EscapeJsonString(utcValue) & """,")
+            lines.Add("    ""lastLoginLocal"": """ & EscapeJsonString(localValue) & """,")
+            lines.Add("    ""version"": """ & EscapeJsonString(record.Version) & """,")
+            lines.Add("    ""machine"": """ & EscapeJsonString(record.Machine) & """,")
+            lines.Add("    ""dimensionsUrl"": """ & EscapeJsonString(record.DimensionsUrl) & """")
+            lines.Add("  }" & suffix)
+        Next
+
+        lines.Add("}")
+        Return String.Join(Environment.NewLine, lines.ToArray())
+    End Function
+
+    Private Shared Function ParseLocalDate(value As String) As DateTime?
+        If String.IsNullOrWhiteSpace(value) Then
+            Return Nothing
+        End If
+
+        Dim parsedValue As DateTime
+        If DateTime.TryParse(value, CultureInfo.InvariantCulture, DateTimeStyles.AssumeLocal, parsedValue) Then
+            Return parsedValue
+        End If
+
+        Return Nothing
+    End Function
     Private Shared Function NormalizeSuperUsers(users As List(Of String)) As List(Of String)
         Dim normalized = New List(Of String)()
         If users Is Nothing Then
@@ -1926,3 +2053,13 @@ Public Class SavedLoginCredential
     Public Property Username As String
     Public Property PasswordEncrypted As String
 End Class
+
+Public Class UserLoginRecord
+    Public Property Username As String
+    Public Property LastLoginUtc As DateTime
+    Public Property LastLoginLocal As DateTime
+    Public Property Version As String
+    Public Property Machine As String
+    Public Property DimensionsUrl As String
+End Class
+

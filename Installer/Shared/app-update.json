@@ -1,8 +1,8 @@
 {
-  "version": "1.2.20.0",
+  "version": "2.0.3",
   "packageType": "installer",
-  "installerUrl": "https://github.com/praneetpant/setupshared/releases/download/v1.2.20/setup-v1.2.20.exe",
-  "sha256": "2f85a8715574a722a7a61d6327c76e65e66ee5d34d08ebdf1a30cbbf81db1a0b",
+  "installerUrl": "https://github.com/praneetpant/setupshared/releases/download/v2.0.3/setup-v2.0.3.exe",
+  "sha256": "7ee352660dad63e3d7c56454365ac190d2b1588ea8b7bf76640702e28a17ea0b",
   "required": false,
-  "notes": "Adds duplicate project confirmation and creates A/B/C folders inside an existing project number instead of nesting by project-name suffix."
+  "notes": "Adds super-user User Activity tab with last successful login time, app version, machine, and Dimensions server tracking."
 }

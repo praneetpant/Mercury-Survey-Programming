@@ -24,6 +24,7 @@ Public Class MainForm
     Private ReadOnly _tabControl As New TabControl()
     Private ReadOnly _projectTabPage As New TabPage("Project")
     Private ReadOnly _superUserTabPage As New TabPage("Super User")
+    Private ReadOnly _userActivityTabPage As New TabPage("User Activity")
     Private ReadOnly _newProjectRadioButton As New RadioButton()
     Private ReadOnly _copyProjectRadioButton As New RadioButton()
     Private ReadOnly _templateGroupBox As New GroupBox()
@@ -55,6 +56,9 @@ Public Class MainForm
     Private ReadOnly _superCurrentOperationCaptionLabel As New Label()
     Private ReadOnly _superProgressBar As New ProgressBar()
     Private ReadOnly _superStatusLabel As New Label()
+    Private ReadOnly _userActivityGrid As New DataGridView()
+    Private ReadOnly _refreshUserActivityButton As New Button()
+    Private ReadOnly _userActivityStatusLabel As New Label()
     Private ReadOnly _busyTimer As New Timer()
     Private _isWorking As Boolean
     Private _busyBaseStatus As String = String.Empty
@@ -291,6 +295,98 @@ Public Class MainForm
         })
     End Sub
 
+    Private Sub BuildUserActivityLayout()
+        Dim titleLabel = New Label() With {
+            .Text = "User Activity",
+            .Font = New Font(Font.FontFamily, 14.0F, FontStyle.Bold),
+            .AutoSize = True,
+            .Location = New Point(24, 20)
+        }
+
+        Dim descriptionLabel = New Label() With {
+            .Text = "Last successful login time and app version by user.",
+            .Location = New Point(24, 60),
+            .Size = New Size(420, 24),
+            .ForeColor = Color.DimGray
+        }
+
+        _refreshUserActivityButton.Text = "Refresh"
+        _refreshUserActivityButton.Location = New Point(548, 56)
+        _refreshUserActivityButton.Size = New Size(86, 30)
+        AddHandler _refreshUserActivityButton.Click, AddressOf RefreshUserActivityButton_Click
+
+        _userActivityGrid.Location = New Point(24, 98)
+        _userActivityGrid.Size = New Size(610, 254)
+        _userActivityGrid.AllowUserToAddRows = False
+        _userActivityGrid.AllowUserToDeleteRows = False
+        _userActivityGrid.AllowUserToResizeRows = False
+        _userActivityGrid.ReadOnly = True
+        _userActivityGrid.SelectionMode = DataGridViewSelectionMode.FullRowSelect
+        _userActivityGrid.MultiSelect = False
+        _userActivityGrid.AutoSizeColumnsMode = DataGridViewAutoSizeColumnsMode.Fill
+        _userActivityGrid.RowHeadersVisible = False
+        _userActivityGrid.Columns.Add("Username", "User")
+        _userActivityGrid.Columns.Add("LastLogin", "Last Login")
+        _userActivityGrid.Columns.Add("Version", "Version")
+        _userActivityGrid.Columns.Add("Machine", "Machine")
+        _userActivityGrid.Columns.Add("Server", "Server")
+        _userActivityGrid.Columns.Add("LastLoginUtc", "UTC")
+
+        _userActivityStatusLabel.Location = New Point(24, 366)
+        _userActivityStatusLabel.Size = New Size(610, 32)
+        _userActivityStatusLabel.ForeColor = Color.DimGray
+
+        _userActivityTabPage.Controls.AddRange({
+            titleLabel,
+            descriptionLabel,
+            _refreshUserActivityButton,
+            _userActivityGrid,
+            _userActivityStatusLabel
+        })
+    End Sub
+
+    Private Async Sub RefreshUserActivityButton_Click(sender As Object, e As EventArgs)
+        Await RefreshUserActivityAsync()
+    End Sub
+
+    Private Async Sub TabControl_SelectedIndexChanged(sender As Object, e As EventArgs)
+        If _tabControl.SelectedTab Is _userActivityTabPage AndAlso _userActivityGrid.Rows.Count = 0 Then
+            Await RefreshUserActivityAsync()
+        End If
+    End Sub
+
+    Private Async Function RefreshUserActivityAsync() As Task
+        _refreshUserActivityButton.Enabled = False
+        _userActivityStatusLabel.ForeColor = Color.DimGray
+        _userActivityStatusLabel.Text = "Loading user activity..."
+
+        Try
+            Dim records = Await _settings.GetUserLoginRecordsFromGithubAsync()
+            _userActivityGrid.Rows.Clear()
+
+            For Each record In records
+                Dim localText = String.Empty
+                If record.LastLoginLocal <> DateTime.MinValue Then
+                    localText = record.LastLoginLocal.ToString("yyyy-MM-dd HH:mm:ss")
+                ElseIf record.LastLoginUtc <> DateTime.MinValue Then
+                    localText = record.LastLoginUtc.ToLocalTime().ToString("yyyy-MM-dd HH:mm:ss")
+                End If
+
+                Dim utcText = If(record.LastLoginUtc = DateTime.MinValue, String.Empty, record.LastLoginUtc.ToUniversalTime().ToString("yyyy-MM-dd HH:mm:ss"))
+                _userActivityGrid.Rows.Add(record.Username, localText, record.Version, record.Machine, record.DimensionsUrl, utcText)
+            Next
+
+            _userActivityStatusLabel.Text = "Loaded " & records.Count.ToString() & " user login record(s)."
+            AppLogger.Info("User activity log loaded. Records: " & records.Count.ToString())
+        Catch ex As Exception
+            _userActivityStatusLabel.ForeColor = Color.Firebrick
+            _userActivityStatusLabel.Text = ex.Message
+            AppLogger.Error("Could not load user activity log.", ex)
+            MessageBox.Show(Me, ex.Message, "User Activity Load Failed", MessageBoxButtons.OK, MessageBoxIcon.Warning)
+        Finally
+            _refreshUserActivityButton.Enabled = True
+        End Try
+    End Function
     Private Sub GithubTokensButton_Click(sender As Object, e As EventArgs)
         Using templateForm = New TemplateManagerForm(_settings)
             templateForm.ShowDialog(Me)
@@ -950,13 +1046,23 @@ Public Class MainForm
     End Sub
 
     Private Sub ApplySuperUserAccess()
-        Dim shouldShowSuperUserTab = _settings.IsSuperUser(_authorizedUsername)
-        If shouldShowSuperUserTab Then
+        Dim shouldShowSuperUserTabs = _settings.IsSuperUser(_authorizedUsername)
+        If shouldShowSuperUserTabs Then
             If Not _tabControl.TabPages.Contains(_superUserTabPage) Then
                 _tabControl.TabPages.Add(_superUserTabPage)
             End If
-        ElseIf _tabControl.TabPages.Contains(_superUserTabPage) Then
-            _tabControl.TabPages.Remove(_superUserTabPage)
+
+            If Not _tabControl.TabPages.Contains(_userActivityTabPage) Then
+                _tabControl.TabPages.Add(_userActivityTabPage)
+            End If
+        Else
+            If _tabControl.TabPages.Contains(_superUserTabPage) Then
+                _tabControl.TabPages.Remove(_superUserTabPage)
+            End If
+
+            If _tabControl.TabPages.Contains(_userActivityTabPage) Then
+                _tabControl.TabPages.Remove(_userActivityTabPage)
+            End If
         End If
 
     End Sub
@@ -1066,3 +1172,6 @@ Public Class MainForm
         End Function
     End Class
 End Class
+
+
+

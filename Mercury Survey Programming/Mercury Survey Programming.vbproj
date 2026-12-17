@@ -15,8 +15,8 @@
     <MyType>WindowsForms</MyType>
     <OptionInfer>On</OptionInfer>
     <ApplicationIcon>Assets\MercuryLogo.ico</ApplicationIcon>
-    <AssemblyVersion>1.2.20.0</AssemblyVersion>
-    <FileVersion>1.2.13.0</FileVersion>
+    <AssemblyVersion>2.0.3.0</AssemblyVersion>
+    <FileVersion>2.0.3.0</FileVersion>
   </PropertyGroup>
   <PropertyGroup Condition=" '$(Configuration)|$(Platform)' == 'Debug|AnyCPU' ">
     <DebugSymbols>true</DebugSymbols>
@@ -75,3 +75,4 @@
   </ItemGroup>
   <Import Project="$(MSBuildToolsPath)\Microsoft.VisualBasic.targets" />
 </Project>
+

@@ -52,8 +52,17 @@ Module Program
             AppLogger.Error("Could not sync superuser list from GitHub.", ex)
         End Try
 
+        Try
+            Dim appVersion = GetType(Program).Assembly.GetName().Version.ToString()
+            settings.RecordUserLoginAsync(authorizedUsername, appVersion).GetAwaiter().GetResult()
+            AppLogger.Info("User login activity recorded for: " & authorizedUsername)
+        Catch ex As Exception
+            AppLogger.Error("Could not record user login activity.", ex)
+        End Try
+
         AppLogger.Info("Login authorized. Opening main form.")
         Application.Run(New MainForm(settings, authorizedUsername))
         AppLogger.Info("Application closed.")
     End Sub
 End Module
+
